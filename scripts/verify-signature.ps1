@@ -72,14 +72,27 @@ if ($Path) {
     $files = Get-Artifacts -InputPath $Path
 }
 else {
+    # Only the artifacts of the current version: older installers may still be
+    # lying around in the bundle directories and are not signed anymore.
+    $version = (Get-Content -Raw -LiteralPath (Join-Path $root 'package.json') | ConvertFrom-Json).version
     $files = @()
+
     $executable = Join-Path $releaseDirectory 'dr-reco.exe'
     if (Test-Path -LiteralPath $executable) {
         $files += (Resolve-Path -LiteralPath $executable).Path
     }
+
     $bundle = Join-Path $releaseDirectory 'bundle'
     if (Test-Path -LiteralPath $bundle) {
-        $files += Get-Artifacts -InputPath $bundle
+        $candidates = Get-Artifacts -InputPath $bundle
+        $current = @($candidates | Where-Object { (Split-Path -Leaf $_) -like "*_$version*" })
+        if ($current) {
+            $files += $current
+        }
+        elseif ($candidates) {
+            Write-Host "Aucun artéfact pour la version $version : vérification de tous les fichiers présents." -ForegroundColor Yellow
+            $files += $candidates
+        }
     }
 }
 

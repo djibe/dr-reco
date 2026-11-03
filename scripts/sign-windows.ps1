@@ -121,9 +121,15 @@ function Invoke-SignTool {
         $ErrorActionPreference = $previous
     }
 
+    # Native stderr lines become ErrorRecord objects: keep their message only.
+    $lines = foreach ($item in $output) {
+        if ($item -is [System.Management.Automation.ErrorRecord]) { $item.Exception.Message.Trim() }
+        else { "$item".Trim() }
+    }
+
     return [pscustomobject]@{
         Code   = $code
-        Output = ($output | Out-String).Trim()
+        Output = (($lines | Where-Object { $_ }) -join [Environment]::NewLine).Trim()
     }
 }
 
@@ -182,6 +188,10 @@ $result = $null
 for ($index = 0; $index -lt $attempts.Count; $index++) {
     $result = Invoke-SignTool -Arguments $attempts[$index]
     if ($result.Code -eq 0) { break }
+
+    # Only fall back to another timestamp mode when the timestamp server is at fault.
+    if ($result.Output -notmatch '(?i)timestamp|horodatage') { break }
+
     if ($index -eq 0 -and $attempts.Count -gt 1) {
         Write-Host "  Horodatage RFC 3161 refusé, tentative avec l'horodatage Authenticode..." -ForegroundColor Yellow
     }

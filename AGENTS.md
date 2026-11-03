@@ -172,6 +172,9 @@ Typical flow: JS page → `invoke('<command>')` (`@tauri-apps/api/core`)
   (`npm run sign:test-cert`) must never be published: it is only trusted on the
   machine that created it. Always keep the RFC 3161 timestamp, otherwise the
   signature expires with the certificate.
+- **`signCommand` paths**: Tauri runs the signing command from `src-tauri/`, so
+  the script is referenced as `../scripts/sign-windows.ps1` (a repo-root relative
+  path fails with "L'argument … du paramètre -File n'existe pas").
 - **Admin rights**: application is launched with Administrator privileges
 - **Windows-only**: `Get-CimInstance`, `reagentc`, `HKLM` keys… do not work
   elsewhere. Do not "fix" things by breaking Windows compatibility.
