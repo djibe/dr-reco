@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Build Dr Reco with the MSVC toolchain.
 
@@ -14,6 +14,10 @@
 
     The MSVC target statically links WebView2Loader (and the VC++ runtime through
     `build.windows.staticVCRuntime`), so the produced executable is self-contained.
+
+    After the build, the artifacts are signed (see scripts/sign-windows.ps1) and
+    verified (see scripts/verify-signature.ps1). Signing is skipped when no
+    certificate is configured, unless -RequireSignature is passed.
 #>
 
 [CmdletBinding()]
@@ -21,10 +25,15 @@ param(
     # Skip NSIS/MSI packaging: builds the executable only (faster local builds).
     [switch]$NoBundle,
     # Build with the debug profile: no LTO, no strip (much faster, not for release).
-    [switch]$DebugBuild
+    [switch]$DebugBuild,
+    # Skip Authenticode signing and verification (fast local builds).
+    [switch]$SkipSigning,
+    # Fail the build when the artifacts are not validly signed (release builds).
+    [switch]$RequireSignature
 )
 
 $ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 function Get-VisualStudioPath {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -121,6 +130,32 @@ function Add-UcrtPaths {
     }
 }
 
+function Get-BuiltArtifacts {
+    # Artifacts of the current version produced by `tauri build` (release profile).
+    param([string]$Root, [switch]$NoBundle)
+
+    $releaseDirectory = Join-Path $Root 'src-tauri\target\release'
+    $version = (Get-Content -Raw -LiteralPath (Join-Path $Root 'package.json') | ConvertFrom-Json).version
+    $artifacts = @()
+
+    $executable = Join-Path $releaseDirectory 'dr-reco.exe'
+    if (Test-Path -LiteralPath $executable) {
+        $artifacts += (Resolve-Path -LiteralPath $executable).Path
+    }
+
+    if (-not $NoBundle) {
+        foreach ($folder in @('msi', 'nsis')) {
+            $directory = Join-Path $releaseDirectory (Join-Path 'bundle' $folder)
+            if (-not (Test-Path -LiteralPath $directory)) { continue }
+            $artifacts += Get-ChildItem -LiteralPath $directory -File |
+                Where-Object { $_.Extension -in '.exe', '.msi' -and $_.Name -like "*_$version*" } |
+                Select-Object -ExpandProperty FullName
+        }
+    }
+
+    return $artifacts
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
@@ -132,6 +167,11 @@ try {
         throw "link.exe reste introuvable après l'initialisation de l'environnement Visual Studio."
     }
 
+    if ($DebugBuild -or $SkipSigning) {
+        # Also disables the Tauri signCommand for this build.
+        $env:DR_RECO_SIGNING = 'off'
+    }
+
     $tauriArgs = @('build')
     if ($NoBundle) { $tauriArgs += '--no-bundle' }
     if ($DebugBuild) { $tauriArgs += '--debug' }
@@ -140,6 +180,46 @@ try {
     & npm run tauri -- @tauriArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Échec du build Tauri (code $LASTEXITCODE)."
+    }
+
+    if ($DebugBuild -or $SkipSigning) {
+        Write-Host "Signature ignorée (build de développement)." -ForegroundColor DarkGray
+    }
+    else {
+        $signScript = Join-Path $PSScriptRoot 'sign-windows.ps1'
+        $verifyScript = Join-Path $PSScriptRoot 'verify-signature.ps1'
+
+        & $signScript -Check
+        $hasCertificate = ($LASTEXITCODE -eq 0)
+
+        $artifacts = Get-BuiltArtifacts -Root $root -NoBundle:$NoBundle
+        if (-not $artifacts) {
+            throw "Aucun artéfact trouvé après le build (dossier src-tauri\target\release)."
+        }
+
+        foreach ($artifact in $artifacts) {
+            # Tauri already signed the executable through signCommand.
+            $signature = Get-AuthenticodeSignature -LiteralPath $artifact
+            if ($signature.SignerCertificate) { continue }
+
+            & $signScript -Path $artifact -RequireSignature:$RequireSignature
+            if ($LASTEXITCODE -ne 0) {
+                throw "La signature de '$artifact' a échoué (code $LASTEXITCODE)."
+            }
+        }
+
+        $verifyArguments = @{
+            Path           = $artifacts
+            WriteChecksums = $true
+        }
+        if (-not $hasCertificate -and -not $RequireSignature) {
+            $verifyArguments.AllowUnsigned = $true
+        }
+
+        & $verifyScript @verifyArguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "Les artéfacts ne sont pas correctement signés (voir ci-dessus)."
+        }
     }
 }
 finally {

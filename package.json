@@ -13,6 +13,8 @@
     "tauri:build": "npm run tauri build",
     "tauri:build:win": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-win.ps1",
     "tauri:build:win:debug": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-win.ps1 -DebugBuild -NoBundle",
+    "sign:test-cert": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/new-test-cert.ps1",
+    "verify:sign": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/verify-signature.ps1 -WriteChecksums",
     "tauri:update": "cd ./src-tauri && cargo update"
   },
   "dependencies": {

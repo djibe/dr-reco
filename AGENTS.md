@@ -45,7 +45,14 @@ npm run tauri:build # Full installer / self-contained .exe build (loads MSVC env
 npm run tauri:build:win:debug # Debug profile, exe only, no LTO (fastest loop, loads MSVC env)
 npm run tauri:update   # cargo update inside src-tauri/
 npm run generate:icons # Regenerate icons from public/favicon.svg
+npm run sign:test-cert # Create/trust the local self-signed test certificate
+npm run verify:sign    # Verify the signatures of the built artifacts + SHA256SUMS.txt
 ```
+
+`npm run tauri:build:win` signs and verifies the artifacts; add `-- -RequireSignature`
+to make the build fail when they are not validly signed (release), or
+`-SkipSigning` to skip both (fast local builds).
+
 
 ```powershell
 cargo update           # Update crates (from src-tauri/)
@@ -70,9 +77,15 @@ src/
 
 src-tauri/
   src/main.rs               # ALL backend code: helpers + 36 Tauri commands
-  tauri.conf.json           # app config (920×700 window, Dark theme, bundle)
+  tauri.conf.json           # app config (920×700 window, Dark theme, bundle, signCommand)
   capabilities/default.json # Tauri permissions (core, hwinfo, shell, notification)
   Cargo.toml / Cargo.lock   # Rust dependencies
+
+scripts/
+  build-win.ps1        # MSVC build (+ signing/verification pass)
+  sign-windows.ps1     # Authenticode signing (Tauri signCommand, %1 = file)
+  verify-signature.ps1 # signature checks + SHA256SUMS.txt
+  new-test-cert.ps1    # self-signed certificate for local test builds
 ```
 
 Typical flow: JS page → `invoke('<command>')` (`@tauri-apps/api/core`)
@@ -125,6 +138,10 @@ Typical flow: JS page → `invoke('<command>')` (`@tauri-apps/api/core`)
   `[package.metadata.tauri-winres]` in `Cargo.toml`.
 - Minimal permissions in `src-tauri/capabilities/default.json`: only add a
   permission if the command genuinely requires it.
+- **Signing is part of the release**: `bundle.windows.signCommand` routes every
+  artifact through `scripts/sign-windows.ps1`. Before publishing, build with
+  `npm run tauri:build:win -- -RequireSignature`, then check `npm run verify:sign`
+  and attach the signed `dr-reco.exe` plus `SHA256SUMS.txt` to the release.
 - Ignored build artifacts: `node_modules/`, `dist/`, `src-tauri/target/`,
   `todo.md` (local roadmap, **git-ignored** — do not commit it).
 
@@ -147,6 +164,14 @@ Typical flow: JS page → `invoke('<command>')` (`@tauri-apps/api/core`)
 
 - **Mangled accents**: known issue (see `todo.md`). Never parse raw output of
   Windows binaries: always go through `powershell_native()`.
+- **PowerShell scripts need a UTF-8 BOM**: `powershell.exe` 5.1 reads BOM-less
+  files as CP1252, which corrupts French accents in messages (and in certificate
+  subjects). `.ps1` files are UTF-8 **with BOM**; do not rewrite them without it.
+- **Signing**: never commit a certificate or password (`*.pfx`, `*.p12`,
+  `signing/` are git-ignored). A build signed with the test certificate
+  (`npm run sign:test-cert`) must never be published: it is only trusted on the
+  machine that created it. Always keep the RFC 3161 timestamp, otherwise the
+  signature expires with the certificate.
 - **Admin rights**: application is launched with Administrator privileges
 - **Windows-only**: `Get-CimInstance`, `reagentc`, `HKLM` keys… do not work
   elsewhere. Do not "fix" things by breaking Windows compatibility.
@@ -166,6 +191,7 @@ Typical flow: JS page → `invoke('<command>')` (`@tauri-apps/api/core`)
 ## 10. Current state & roadmap
 
 - The working roadmap lives in **`todo.md` (local, unversioned)**: check it at
-  the start of a session for context (e.g. package signing, update page).
+  the start of a session for context (e.g. purchasing a real signing certificate,
+  update page).
 - Before a session: read `README.md` (functional scope), `todo.md`
   (work in progress) and `git log --oneline -10` (recent history).

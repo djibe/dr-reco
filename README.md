@@ -45,3 +45,33 @@ Dr Reco est un logiciel qui vise à assister le médecin généraliste dans l'en
 - `npm install`
 - Build: `npm run tauri:build:win` (installateur et exécutable portable)
 - Build de développement (binaire debug, sans LTO — plus rapide, avec console) : `npm run tauri:build:win:debug` → `src-tauri/target/debug/dr-reco.exe`
+
+## Signer l'exécutable
+
+Les artéfacts (exécutable, MSI, installateur NSIS) sont signés automatiquement
+quand un certificat est disponible dans `Cert:\CurrentUser\My` (sujet contenant
+« Dr Reco ») ou fourni par les variables d'environnement ci-dessous.
+
+**Certificat de test (développement uniquement)**
+
+- `npm run sign:test-cert` crée un certificat auto-signé, l'approuve sur ce poste
+  et exporte sa partie publique dans `src-tauri/target/dr-reco-test.cer`.
+- Il n'est reconnu que sur les postes où il est installé : **ne jamais publier un
+  exécutable signé avec ce certificat** (Windows affiche « Éditeur inconnu »).
+
+**Certificat réel (OV)**
+
+- `DR_RECO_SIGN_PFX` + `DR_RECO_SIGN_PFX_PASSWORD` : fichier `.pfx` ;
+- ou `DR_RECO_SIGN_THUMBPRINT` : certificat installé (jeton matériel, Azure…).
+- Horodatage RFC 3161 via `DR_RECO_SIGN_TIMESTAMP_URL`
+  (`http://timestamp.digicert.com` par défaut) ; `DR_RECO_SIGN_NO_TIMESTAMP=1`
+  pour signer sans horodatage.
+
+**Vérification**
+
+- `npm run verify:sign` contrôle l'exécutable et les installateurs (signature
+  présente, valide, horodatée, signataire attendu via `DR_RECO_SIGN_SUBJECT`) et
+  écrit `SHA256SUMS.txt` dans `src-tauri/target/release`.
+- `npm run tauri:build:win -- -RequireSignature` fait échouer le build si un
+  artéfact n'est pas correctement signé : à utiliser avant une publication.
+- `-SkipSigning` (ou un build debug) désactive signature et vérification.
