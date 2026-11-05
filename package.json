@@ -1,7 +1,7 @@
 {
   "name": "dr-reco",
   "private": true,
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Assistant de diagnostic et maintenance informatique pour cabinets médicaux",
   "type": "module",
   "scripts": {
@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:build": "npm run tauri build",
-    "tauri:build:win": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-win.ps1",
+    "tauri:build:win": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-win.ps1 -SkipSigning",
     "tauri:build:win:debug": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-win.ps1 -DebugBuild -NoBundle",
     "sign:test-cert": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/new-test-cert.ps1",
     "verify:sign": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/verify-signature.ps1 -WriteChecksums",
