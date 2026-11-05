@@ -1090,7 +1090,7 @@ async fn check_bluetooth_adapter(app: tauri::AppHandle) -> Result<CheckResult, S
             }
             if !active.is_empty() {
                 Ok(CheckResult::ok(format!(
-                    "Adaptateur Bluetooth détecté : {}. Le partage de documents avec un smartphone Android est possible via Quick Share.",
+                    "Adaptateur Bluetooth détecté. Le partage de documents avec un smartphone Android est possible via Quick Share.",
                     active.join(", ")
                 )))
             } else if !inactive.is_empty() {
