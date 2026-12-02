@@ -473,6 +473,126 @@ async fn check_storage_type(app: tauri::AppHandle) -> Result<CheckResult, String
     }
 }
 
+// ─── BIOS / UEFI firmware age ─────────────────────────────────────────────────
+// Windows does not expose a reliable firmware install date, so the SMBIOS
+// release date published by the manufacturer (Win32_BIOS.ReleaseDate) is used
+// as the reference. Some OEMs report bogus dates, hence the plausibility guard.
+const BIOS_MAX_AGE_DAYS: i64 = 730; // 2 years
+const BIOS_MAX_PLAUSIBLE_DAYS: i64 = 40 * 365;
+
+#[derive(Serialize, Deserialize)]
+struct BiosResult {
+    is_ok:          bool,
+    date_known:     bool,
+    version:        String,
+    manufacturer:   String,
+    board_model:    String,
+    release_date:   String,
+    age_days:       i64,
+    detail:         String,
+    ps_unavailable: bool,
+}
+
+fn bios_age_phrase(days: i64) -> String {
+    let months = days / 30;
+    if months < 1 {
+        format!("{} jour{}", days, if days > 1 { "s" } else { "" })
+    } else {
+        format!("{} mois", months)
+    }
+}
+
+#[tauri::command]
+async fn check_bios_update(app: tauri::AppHandle) -> Result<BiosResult, String> {
+    let script = r#"
+$bios = Get-CimInstance -ClassName Win32_BIOS -ErrorAction SilentlyContinue
+if ($null -eq $bios) { Write-Output "no_bios=1"; exit 0 }
+$board = Get-CimInstance -ClassName Win32_BaseBoard -ErrorAction SilentlyContinue
+$version = ("" + $bios.SMBIOSBIOSVersion).Trim()
+$vendor  = ("" + $bios.Manufacturer).Trim()
+$model   = ""
+if ($null -ne $board) { $model = ("" + $board.Product).Trim() }
+Write-Output ("version=" + ($version -replace "[\r\n]+", " "))
+Write-Output ("vendor="  + ($vendor  -replace "[\r\n]+", " "))
+Write-Output ("board="   + ($model   -replace "[\r\n]+", " "))
+$release = $null
+try { if ($bios.ReleaseDate) { $release = [datetime]$bios.ReleaseDate } } catch { $release = $null }
+if ($null -eq $release) { Write-Output "date_known=0"; exit 0 }
+$days = [int](((Get-Date).Date - $release.Date).TotalDays)
+Write-Output ("release=" + $release.ToString('dd/MM/yyyy'))
+Write-Output ("days=" + $days)
+"#;
+
+    let output = match powershell(&app, script).await {
+        PsResult::SpawnFailed(e) => {
+            return Ok(BiosResult {
+                is_ok: true, date_known: false,
+                version: String::new(), manufacturer: String::new(), board_model: String::new(),
+                release_date: String::new(), age_days: -1,
+                detail: format!("Impossible de lire les informations du firmware BIOS — {}. La vérification n’a pas pu être effectuée.", e),
+                ps_unavailable: true,
+            })
+        }
+        PsResult::Ok(out, _) => out,
+    };
+
+    let field = |name: &str| -> Option<String> {
+        output
+            .lines()
+            .map(|l| l.trim())
+            .find_map(|l| l.strip_prefix(name).map(|v| v.trim().to_string()))
+    };
+
+    let version      = field("version=").unwrap_or_default();
+    let manufacturer = field("vendor=").unwrap_or_default();
+    let board_model  = field("board=").unwrap_or_default();
+
+    if output.contains("no_bios=1") || (version.is_empty() && manufacturer.is_empty()) {
+        return Ok(BiosResult {
+            is_ok: true, date_known: false, version, manufacturer, board_model,
+            release_date: String::new(), age_days: -1,
+            detail: "Impossible d’identifier le firmware BIOS de cet ordinateur. Vérifier manuellement la version dans les informations système (msinfo32).".into(),
+            ps_unavailable: false,
+        });
+    }
+
+    let vendor_label = if manufacturer.is_empty() { "fabricant inconnu".to_string() } else { manufacturer.clone() };
+    let label = if board_model.is_empty() {
+        format!("{} ({})", version, vendor_label)
+    } else {
+        format!("{} ({}, carte mère {})", version, vendor_label, board_model)
+    };
+
+    let release_date = field("release=").unwrap_or_default();
+    let age_days = field("days=").and_then(|d| d.parse::<i64>().ok());
+    let plausible = matches!(age_days, Some(d) if (0..=BIOS_MAX_PLAUSIBLE_DAYS).contains(&d))
+        && !release_date.is_empty();
+
+    if !plausible {
+        return Ok(BiosResult {
+            is_ok: true, date_known: false, version, manufacturer, board_model, release_date,
+            age_days: age_days.unwrap_or(-1),
+            detail: format!("Firmware BIOS {} — date de publication non communiquée ou non plausible : l’ancienneté du firmware ne peut pas être vérifiée.", label),
+            ps_unavailable: false,
+        });
+    }
+
+    let days = age_days.unwrap_or(0);
+    let age  = bios_age_phrase(days);
+    let is_ok = days <= BIOS_MAX_AGE_DAYS;
+    let detail = if is_ok {
+        format!("BIOS récent : aucune action nécessaire.")
+    } else {
+        let owner = if manufacturer.is_empty() { "du fabricant".to_string() } else { format!("de {}", manufacturer) };
+        format!("Firmware BIOS {} daté du {} ({}). Une mise à jour est probablement disponible sur le site support {} : elle corrige des failles de sécurité et des instabilités matérielles.", label, release_date, age, owner)
+    };
+
+    Ok(BiosResult {
+        is_ok, date_known: true, version, manufacturer, board_model,
+        release_date, age_days: days, detail, ps_unavailable: false,
+    })
+}
+
 // ─── TRIM optimization (SSD) ─────────────────────────────────────────────────
 // TRIM tells the SSD which blocks are free. The global switch is exposed by
 // fsutil (DisableDeleteNotify = 0 means TRIM is allowed); the sentence around
@@ -1877,6 +1997,7 @@ fn main() {
             check_antivirus,
             activate_defender,
             check_storage_type,
+            check_bios_update,
             check_trim_optimization,
             fix_trim,
             enable_optimize_task,

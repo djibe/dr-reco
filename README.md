@@ -10,6 +10,7 @@ Dr Reco est un logiciel qui vise à assister le médecin généraliste dans l'en
 - Version de Windows (Windows 11 26H2)
 - Taille de la mémoire vive (RAM)
 - Type de stockage (SSD)
+- Firmware BIOS/UEFI (alerte si le BIOS a été publié il y a plus de 2 ans)
 - Optimisation TRIM du SSD
 - Environnement de récupération Windows (WinRE)
 - Vérification des fichiers Windows (sfc, DISM)

@@ -66,6 +66,7 @@ export function renderWindows(container, navigate) {
     let trimDisabled       = false
     let trimStale          = false
     let trimTaskIssue      = false
+    let biosStale          = false
 
     function wasCancelled(item, label) {
       if (!cancelled) return false
@@ -159,7 +160,31 @@ export function renderWindows(container, navigate) {
       }
     }
 
-    // ── 4. Optimisation TRIM (SSD) ────────────────────────────────────────────
+    // ── 4. Firmware BIOS/UEFI ────────────────────────────────────────────────
+    const biosItem = addCheck(checksList, 'Firmware BIOS/UEFI', 'Lecture de la version et de la date de publication…')
+    if (!wasCancelled(biosItem, 'Firmware BIOS/UEFI')) {
+      try {
+        const r = await invoke('check_bios_update')
+        if (r.ps_unavailable) {
+          setCheck(biosItem, 'warning', '⚠️', 'Firmware BIOS/UEFI',
+            r.detail, { text: 'Indisponible', color: 'warning' })
+        } else if (!r.date_known) {
+          setCheck(biosItem, 'info', '➖', 'Firmware BIOS/UEFI',
+            r.detail, { text: 'Date inconnue', color: 'subtle' })
+        } else {
+          biosStale = !r.is_ok
+          setCheck(biosItem, r.is_ok ? 'success' : 'warning', r.is_ok ? '✅' : '⚠️',
+            'Firmware BIOS/UEFI', r.detail,
+            r.is_ok ? { text: 'À jour', color: 'success' } : { text: 'Mise à jour recommandée', color: 'warning' })
+        }
+      } catch (e) {
+        setCheck(biosItem, 'warning', '⚠️', 'Firmware BIOS/UEFI',
+          `La vérification du firmware BIOS n'a pas pu être lancée : ${e}`,
+          { text: 'Indisponible', color: 'warning' })
+      }
+    }
+
+    // ── 5. Optimisation TRIM (SSD) ────────────────────────────────────────────
     const trimItem = addCheck(checksList, 'Optimisation TRIM (SSD)', 'Lecture de l’état TRIM et de la dernière optimisation…')
     if (!wasCancelled(trimItem, 'Optimisation TRIM (SSD)')) {
       try {
@@ -193,7 +218,7 @@ export function renderWindows(container, navigate) {
       }
     }
 
-    // ── 5. WinRE ──────────────────────────────────────────────────────────────
+    // ── 6. WinRE ──────────────────────────────────────────────────────────────
     const winreItem = addCheck(checksList, 'Windows Recovery (WinRE)', 'Vérification de l’état de la partition de récupération…')
     if (!wasCancelled(winreItem, 'Windows Recovery (WinRE)')) {
       try {
@@ -217,7 +242,7 @@ export function renderWindows(container, navigate) {
       }
     }
 
-    // ── 6. SFC ────────────────────────────────────────────────────────────────
+    // ── 7. SFC ────────────────────────────────────────────────────────────────
     const sItem = addCheck(checksList, 'Intégrité des fichiers système (SFC)', 'Analyse en cours — peut prendre plusieurs minutes…')
     if (!wasCancelled(sItem, 'Intégrité des fichiers système (SFC)')) {
       try {
@@ -238,7 +263,7 @@ export function renderWindows(container, navigate) {
       }
     }
 
-    // ── 7. Nettoyage du disque ────────────────────────────────────────────────
+    // ── 8. Nettoyage du disque ────────────────────────────────────────────────
     const dcItem = addCheck(checksList, 'Nettoyage du disque C:', 'Suppression des fichiers temporaires…')
     if (!wasCancelled(dcItem, 'Nettoyage du disque C:')) {
       try {
@@ -258,7 +283,7 @@ export function renderWindows(container, navigate) {
       }
     }
 
-    // ── 8. CHKDSK ─────────────────────────────────────────────────────────────
+    // ── 9. CHKDSK ─────────────────────────────────────────────────────────────
     const cItem = addCheck(checksList, 'Santé du disque C: (CHKDSK)', 'Analyse du disque en cours…')
     if (!wasCancelled(cItem, 'Santé du disque C: (CHKDSK)')) {
       try {
@@ -282,7 +307,7 @@ export function renderWindows(container, navigate) {
       }
     }
 
-    // ── 9. Antivirus ──────────────────────────────────────────────────────────
+    // ── 10. Antivirus ──────────────────────────────────────────────────────────
     const avItem = addCheck(checksList, 'Antivirus', 'Interrogation du centre de sécurité Windows…')
     if (!wasCancelled(avItem, 'Antivirus')) {
       try {
@@ -313,7 +338,7 @@ export function renderWindows(container, navigate) {
       }
     }
 
-    // ── 10. Démarrage rapide ──────────────────────────────────────────────────
+    // ── 11. Démarrage rapide ──────────────────────────────────────────────────
     const fsItem = addCheck(checksList, 'Démarrage rapide Windows', 'Lecture du registre…')
     if (!wasCancelled(fsItem, 'Démarrage rapide Windows')) {
       try {
@@ -329,7 +354,7 @@ export function renderWindows(container, navigate) {
       }
     }
 
-    // ── 11. Santé de la batterie (portables uniquement) ───────────────────────
+    // ── 12. Santé de la batterie (portables uniquement) ───────────────────────
     const batItem = addCheck(checksList, 'Santé de la batterie', 'Détection du type de machine…')
     if (!wasCancelled(batItem, 'Santé de la batterie')) {
       try {
@@ -357,7 +382,7 @@ export function renderWindows(container, navigate) {
       }
     }
 
-    // ── 12. Récupération machine rapide (QMR) ─────────────────────────────────
+    // ── 13. Récupération machine rapide (QMR) ─────────────────────────────────
     const qmrItem = addCheck(checksList, 'Récupération machine rapide (QMR)', 'Lecture de la configuration…')
     if (!wasCancelled(qmrItem, 'Récupération machine rapide (QMR)')) {
       try {
@@ -383,7 +408,7 @@ export function renderWindows(container, navigate) {
       }
     }
 
-    // ── 13. Nettoyage des composants DISM ────────────────────────────────────
+    // ── 14. Nettoyage des composants DISM ────────────────────────────────────
     const dismItem = addCheck(checksList, 'Nettoyage des composants Windows (DISM)', 'Dism.exe /StartComponentCleanup /ResetBase — peut prendre plusieurs minutes…')
     if (!wasCancelled(dismItem, 'Nettoyage des composants Windows (DISM)')) {
       try {
@@ -406,7 +431,7 @@ export function renderWindows(container, navigate) {
       }
     }
 
-    // ── 14. Compression du système (CompactOS) ────────────────────────────────
+    // ── 15. Compression du système (CompactOS) ────────────────────────────────
     const compactItem = addCheck(checksList, 'Compression du système (CompactOS)', 'Compact.exe /CompactOS:always — peut prendre plusieurs minutes…')
     if (!wasCancelled(compactItem, 'Compression du système (CompactOS)')) {
       try {
@@ -435,7 +460,7 @@ export function renderWindows(container, navigate) {
     launchBtn.innerHTML = '🔄 Relancer l’analyse'
 
     if (!cancelled) {
-      const issueCount = [versionError, sfcError, chkdskError, avError, winreError, fastStartupDisabled, qmrDisabled, trimIssue].filter(Boolean).length
+      const issueCount = [versionError, sfcError, chkdskError, avError, winreError, fastStartupDisabled, qmrDisabled, trimIssue, biosStale].filter(Boolean).length
       if (issueCount === 0) {
         notify('Dr Reco — Windows', '✅ Vérification terminée — Aucun problème détecté.')
       } else {
