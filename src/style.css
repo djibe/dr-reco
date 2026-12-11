@@ -42,6 +42,9 @@ html, body {
 
 #app { min-height: 100vh; display: flex; flex-direction: column; }
 
+/* ── Icons (Fluent UI System Icons) ─────────────── */
+.dr-icon { flex-shrink: 0; display: inline-block; vertical-align: middle; }
+
 /* ── Navbar ─────────────────────────────────────── */
 .dr-navbar {
   background: var(--dr-surface-lowest);
@@ -66,6 +69,9 @@ html, body {
   cursor: pointer;
   letter-spacing: -.02em;
   transition: color var(--dr-transition);
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
 }
 .dr-navbar-brand:hover { color: var(--dr-primary-container); }
 
@@ -93,6 +99,10 @@ html, body {
   color: var(--dr-primary);
   letter-spacing: -.03em;
   margin-bottom: .5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
 }
 .dr-welcome-header p {
   font-size: .9rem;
@@ -258,7 +268,21 @@ html, body {
   transition: box-shadow var(--dr-transition);
 }
 
-.dr-check-icon { font-size: 1.15rem; min-width: 24px; text-align: center; margin-top: 1px; }
+.dr-check-icon {
+  min-width: 24px;
+  margin-top: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dr-on-surface-variant);
+}
+.status-success .dr-check-icon { color: var(--dr-success); }
+.status-warning .dr-check-icon { color: var(--dr-warning); }
+.status-error   .dr-check-icon,
+.status-danger  .dr-check-icon { color: var(--dr-danger); }
+.status-info    .dr-check-icon,
+.status-running .dr-check-icon { color: var(--dr-primary); }
+.status-cancelled .dr-check-icon { color: var(--dr-on-surface-variant); }
 .dr-check-body { flex: 1; min-width: 0; }
 .dr-check-label {
   font-weight: 600;
@@ -285,7 +309,14 @@ html, body {
   box-shadow: var(--dr-shadow-ambient);
 }
 .dr-repair-info { display: flex; align-items: flex-start; gap: .85rem; }
-.dr-repair-icon { font-size: 1.15rem; min-width: 24px; text-align: center; flex-shrink: 0; }
+.dr-repair-icon {
+  min-width: 24px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  color: var(--dr-warning);
+}
 .dr-repair-label { font-weight: 600; font-size: .84rem; margin-bottom: .15rem; color: var(--dr-on-surface); }
 .dr-repair-cmd {
   font-size: .75rem;
@@ -303,7 +334,12 @@ html, body {
   text-align: center;
   box-shadow: var(--dr-shadow-float);
 }
-.dr-about-logo { font-size: 3rem; margin-bottom: .25rem; }
+.dr-about-logo {
+  display: flex;
+  justify-content: center;
+  color: var(--dr-primary);
+  margin-bottom: .5rem;
+}
 .dr-about h2 { font-size: 1.6rem; font-weight: 700; letter-spacing: -.02em; margin-bottom: .5rem; }
 .dr-about p { color: var(--dr-on-surface-variant); font-size: .88rem; margin-bottom: .75rem; }
 .dr-about-divider {
@@ -414,6 +450,9 @@ html, body {
   font-weight: 700;
   letter-spacing: -.02em;
   margin: 0 0 .25rem;
+  display: flex;
+  align-items: center;
+  gap: .45rem;
 }
 .dr-modal-meta {
   font-size: .78rem;

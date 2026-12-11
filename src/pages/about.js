@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { getName, getVersion } from '@tauri-apps/api/app'
+import { icon } from '../icons.js'
 
 export async function renderAbout(container, navigate) {
   let appName = '';
@@ -14,10 +15,10 @@ export async function renderAbout(container, navigate) {
   }
 
   container.innerHTML = `
-    <button class="btn-dr-subtle mb-3" id="back-btn">← Accueil</button>
+    <button class="btn-dr-subtle mb-3" id="back-btn">${icon('chevronLeft')} Accueil</button>
 
     <div class="dr-about fade-up">
-      <div class="dr-about-logo">🩺</div>
+      <div class="dr-about-logo">${icon('doctor', { size: 48 })}</div>
       <h2>${appName}</h2>
       <p style="font-size:.95rem;color:var(--dr-on-surface)">
         ${appName} est un logiciel gratuit pour les médecins généralistes.

@@ -4,6 +4,7 @@ import { renderAmelipro } from './pages/amelipro.js'
 import { renderAbout }    from './pages/about.js'
 import { getVersion }     from '@tauri-apps/api/app'
 import { invoke }         from '@tauri-apps/api/core'
+import { icon }           from './icons.js'
 
 const GITHUB_REPO = 'djibe/dr-reco'
 const RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`
@@ -31,7 +32,7 @@ function render() {
 
   const brand = document.createElement('button')
   brand.className = 'dr-navbar-brand'
-  brand.innerHTML = '🩺 Dr Reco'
+  brand.innerHTML = `${icon('doctor', { size: 18 })} Dr Reco`
   brand.onclick = () => navigate('welcome')
   navbar.appendChild(brand)
 
@@ -94,7 +95,7 @@ async function openUpdateModal() {
 
   // Static content first — then append interactive nodes so listeners survive
   modal.innerHTML = `
-    <h3>🔄 Vérification des mises à jour</h3>
+    <h3>${icon('arrowClockwise')} Vérification des mises à jour</h3>
     <div class="dr-modal-meta">
       Version installée :
       <span class="dr-version-chip dr-version-current">v${version}</span>
@@ -110,7 +111,7 @@ async function openUpdateModal() {
   // Close button appended after innerHTML so its event listener is not destroyed
   const closeBtn = document.createElement('button')
   closeBtn.className = 'dr-modal-close'
-  closeBtn.innerHTML = '✕'
+  closeBtn.innerHTML = icon('dismiss')
   closeBtn.setAttribute('aria-label', 'Fermer')
   closeBtn.addEventListener('click', () => backdrop.remove())
   modal.appendChild(closeBtn)
@@ -142,7 +143,9 @@ async function fetchLatestRelease(modal, version) {
     const isNewer = compareVersions(latest, version) > 0
 
     // Update modal title
-    modal.querySelector('h3').textContent = isNewer ? '🆕 Nouvelle version disponible' : '✅ Dr Reco est à jour'
+    modal.querySelector('h3').innerHTML = isNewer
+      ? `${icon('sparkle')} Nouvelle version disponible`
+      : `${icon('checkCircle')} Dr Reco est à jour`
 
     // Version chips
     modal.querySelector('.dr-modal-meta').innerHTML = `
@@ -179,17 +182,17 @@ async function fetchLatestRelease(modal, version) {
           const a = document.createElement('button')
           a.className = 'btn-dr-primary'
           a.style.justifyContent = 'flex-start'
-          a.innerHTML = `⬇️ ${escHtml(asset.name)}`
+          a.innerHTML = `${icon('download')} ${escHtml(asset.name)}`
           a.title = asset.browser_download_url
           a.addEventListener('click', async () => {
             a.disabled = true
             a.innerHTML = `<span class="dr-spinner"></span> Ouverture…`
             try {
               await invoke('open_url', { url: asset.browser_download_url })
-              a.innerHTML = `✅ ${escHtml(asset.name)}`
+              a.innerHTML = `${icon('checkCircle')} ${escHtml(asset.name)}`
             } catch {
               a.disabled = false
-              a.innerHTML = `⬇️ ${escHtml(asset.name)}`
+              a.innerHTML = `${icon('download')} ${escHtml(asset.name)}`
             }
           })
           list.appendChild(a)
@@ -200,7 +203,7 @@ async function fetchLatestRelease(modal, version) {
         // No assets — fall back to the release page
         const dlBtn = document.createElement('button')
         dlBtn.className = 'btn-dr-primary'
-        dlBtn.innerHTML = `⬇️ Voir la version ${tag} sur GitHub`
+        dlBtn.innerHTML = `${icon('download')} Voir la version ${tag} sur GitHub`
         dlBtn.addEventListener('click', () => invoke('open_url', { url: release.html_url }))
         actionsEl.appendChild(dlBtn)
       }

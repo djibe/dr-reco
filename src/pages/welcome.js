@@ -1,7 +1,9 @@
+import { icon } from '../icons.js'
+
 export function renderWelcome(container, navigate) {
   container.innerHTML = `
     <div class="dr-welcome-header fade-up">
-      <h1>🩺 Dr Reco</h1>
+      <h1>${icon('doctor', { size: 36 })} Dr Reco</h1>
       <p>Assistant de diagnostic et maintenance informatique pour cabinets médicaux</p>
     </div>
 
@@ -15,7 +17,7 @@ export function renderWelcome(container, navigate) {
           </div>
           <h3>Windows &amp; Maintenance</h3>
           <p>Vérifier la version Windows, l'intégrité des fichiers système et la santé du disque.</p>
-          <div class="dr-nav-card-arrow">→</div>
+          <div class="dr-nav-card-arrow">${icon('chevronRight')}</div>
         </button>
       </div>
 
@@ -26,7 +28,7 @@ export function renderWelcome(container, navigate) {
           </div>
           <h3>Outils Amelipro</h3>
           <p>Diagnostiquer les pré-requis nécessaires à l'utilisation d'Amelipro et de la carte CPS.</p>
-          <div class="dr-nav-card-arrow">→</div>
+          <div class="dr-nav-card-arrow">${icon('chevronRight')}</div>
         </button>
       </div>
 
@@ -37,7 +39,7 @@ export function renderWelcome(container, navigate) {
           </div>
           <h3>À propos</h3>
           <p>Informations sur Dr Reco, son auteur et le code source.</p>
-          <div class="dr-nav-card-arrow">→</div>
+          <div class="dr-nav-card-arrow">${icon('chevronRight')}</div>
         </button>
       </div>
     </div>
