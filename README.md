@@ -14,7 +14,7 @@ Dr Reco est un logiciel qui vise à assister le médecin généraliste dans l'en
 - Optimisation TRIM du SSD
 - Environnement de récupération Windows (WinRE)
 - Vérification des fichiers Windows (sfc, DISM)
-- Nettoyage du disque
+- Nettoyage du disque (hors corbeille, fichiers temporaires, dossier Téléchargements et versions précédentes des fichiers)
 - Santé du système de fichiers (chkdsk)
 - Antivirus activé
 - Démarrage rapide de Windows activé

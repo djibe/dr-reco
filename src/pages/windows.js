@@ -265,20 +265,23 @@ export function renderWindows(container, navigate) {
     }
 
     // ── 8. Nettoyage du disque ────────────────────────────────────────────────
-    const dcItem = addCheck(checksList, 'Nettoyage du disque C:', 'Suppression des fichiers temporaires…')
-    if (!wasCancelled(dcItem, 'Nettoyage du disque C:')) {
+    const dcItem = addCheck(checksList, 'Nettoyage du disque', 'Suppression des fichiers inutiles — la corbeille et les fichiers temporaires sont préservés…')
+    if (!wasCancelled(dcItem, 'Nettoyage du disque')) {
       try {
         const r = await invoke('run_disk_cleanup')
         if (r.ps_unavailable) {
-          setCheck(dcItem, 'warning', statusIcon('warning'), 'Nettoyage du disque C:',
+          setCheck(dcItem, 'warning', statusIcon('warning'), 'Nettoyage du disque',
             r.detail, { text: 'Indisponible', color: 'warning' })
+        } else if (r.admin_required) {
+          setCheck(dcItem, 'warning', statusIcon('warning'), 'Nettoyage du disque',
+            r.detail, { text: 'Admin requis', color: 'warning' })
         } else {
           setCheck(dcItem, r.is_ok ? 'success' : 'warning', r.is_ok ? statusIcon('success') : statusIcon('warning'),
-            'Nettoyage du disque C:', r.detail,
+            'Nettoyage du disque', r.detail,
             r.is_ok ? { text: 'Effectué', color: 'success' } : { text: 'Erreur', color: 'warning' })
         }
       } catch (e) {
-        setCheck(dcItem, 'warning', statusIcon('warning'), 'Nettoyage du disque C:',
+        setCheck(dcItem, 'warning', statusIcon('warning'), 'Nettoyage du disque',
           `Le nettoyage du disque n'a pas pu être lancé : ${e}`,
           { text: 'Indisponible', color: 'warning' })
       }

@@ -156,28 +156,155 @@ async fn run_sfc_check(app: tauri::AppHandle) -> Result<CheckResult, String> {
 
 
 // ─── Disk Cleanup ─────────────────────────────────────────────────────────────
-#[tauri::command]
-async fn run_disk_cleanup(app: tauri::AppHandle) -> Result<CheckResult, String> {
-    match app.shell()
-        .command("cleanmgr")
-        .args(["/D", "C", "/LOWDISK"])
-        .output()
-        .await
-    {
-        Err(e) => Ok(CheckResult::unavailable(
-            format!("Impossible de lancer le nettoyage du disque — {}", e)
-        )),
-        Ok(output) => {
-            let code = output.status.code().unwrap_or(-1);
-            if code == 0 {
-                Ok(CheckResult::ok("Nettoyage du disque C: effectué avec succès."))
-            } else {
-                Ok(CheckResult::err(format!(
-                    "Le nettoyage du disque a retourné le code {}. Des droits administrateur sont peut-être nécessaires.",
-                    code
-                )))
+// cleanmgr reads its selection from StateFlagsNNNN DWORDs stored in each
+// VolumeCaches sub-key, then runs the profile with /sagerun:NNNN (no category
+// dialog). We use a dedicated profile so the user's own /sageset profiles are
+// never modified.
+const CLEANMGR_PROFILE: u32 = 4242;
+const CLEANMGR_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches";
+// Categories that must never be cleaned silently:
+// - "Recycle Bin", "Temporary Files": explicitly kept by the user.
+// - "DownloadsFolder": would delete the doctor's Downloads folder content.
+// - "User file versions": File History — previous versions of user documents.
+const CLEANMGR_KEEP: &[&str] = &[
+    "Recycle Bin",
+    "Temporary Files",
+    "DownloadsFolder",
+    "User file versions",
+];
+// Update Cleanup alone can take 10-30 minutes and may leave cleanmgr stuck at
+// 100% (known Windows bug), so the wait is bounded and leftovers are killed.
+const CLEANMGR_TIMEOUT_MIN: u32 = 25;
+
+/// Write the dedicated cleanmgr profile: every existing VolumeCaches handler
+/// gets an explicit StateFlags4242 value (2 = selected, 0 = kept), in both the
+/// 64-bit and the 32-bit registry views. Writing 0 as well makes the profile
+/// deterministic and immune to a previous selection. Returns the number of
+/// selected and preserved categories.
+fn configure_cleanmgr_profile() -> Result<(usize, usize), String> {
+    let flag = format!("StateFlags{:04}", CLEANMGR_PROFILE);
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut selected = 0usize;
+    let mut preserved = 0usize;
+    let mut views = 0usize;
+
+    for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+        // The 32-bit view is absent on some systems: skip it instead of failing.
+        let root = match hklm.open_subkey_with_flags(CLEANMGR_KEY, KEY_READ | view) {
+            Ok(root) => root,
+            Err(_) => continue,
+        };
+        views += 1;
+        let names: Vec<String> = root.enum_keys().filter_map(|k| k.ok()).collect();
+        for name in names {
+            let first_view = seen.insert(name.clone());
+            let keep = CLEANMGR_KEEP.contains(&name.as_str());
+            let value: u32 = if keep { 0 } else { 2 };
+            let key = root.open_subkey_with_flags(&name, KEY_SET_VALUE).map_err(|e| {
+                format!("impossible de préparer le nettoyage de « {} » ({})", name, e)
+            })?;
+            key.set_value(&flag, &value).map_err(|e| {
+                format!("impossible d'enregistrer la sélection pour « {} » ({})", name, e)
+            })?;
+            if first_view {
+                if keep { preserved += 1 } else { selected += 1 }
             }
         }
+    }
+
+    if views == 0 {
+        return Err("la liste des éléments nettoyables de Windows est introuvable dans le registre".into());
+    }
+    Ok((selected, preserved))
+}
+
+fn format_gb(bytes: u64) -> String {
+    format!("{:.1} Go", bytes as f64 / 1_073_741_824.0).replace('.', ",")
+}
+
+#[tauri::command]
+async fn run_disk_cleanup(app: tauri::AppHandle) -> Result<CheckResult, String> {
+    if !is_elevated() {
+        return Ok(admin_required());
+    }
+    let (selected, _preserved) = match configure_cleanmgr_profile() {
+        Ok(counts) => counts,
+        Err(e) => return Ok(CheckResult::err(format!(
+            "La sélection des éléments à nettoyer n'a pas pu être enregistrée — {}.",
+            e
+        ))),
+    };
+
+    let script = format!(r#"
+$exe = "$env:SystemRoot\System32\cleanmgr.exe"
+if (-not (Test-Path -LiteralPath $exe)) {{ exit 1 }}
+$before = (Get-PSDrive -Name C -ErrorAction SilentlyContinue).Free
+$proc = Start-Process -FilePath $exe -ArgumentList '/sagerun:{profile}' -PassThru -Wait
+$code = $proc.ExitCode
+# cleanmgr spawns child processes (one per drive) and can stay stuck at 100%
+# until the mouse moves: wait for them with a bounded timeout, then force-close.
+Start-Sleep -Seconds 3
+$deadline = (Get-Date).AddMinutes({timeout})
+while ((Get-Date) -lt $deadline) {{
+    $procs = Get-Process -Name cleanmgr,dismhost -ErrorAction SilentlyContinue
+    if (-not $procs) {{ break }}
+    $procs | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+}}
+$stuck = [int][bool](Get-Process -Name cleanmgr,dismhost -ErrorAction SilentlyContinue)
+if ($stuck -eq 1) {{
+    Get-Process -Name cleanmgr,dismhost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}}
+$after = (Get-PSDrive -Name C -ErrorAction SilentlyContinue).Free
+"$before|$after|$stuck"
+exit $code
+"#, profile = CLEANMGR_PROFILE, timeout = CLEANMGR_TIMEOUT_MIN);
+
+    let (combined, code) = match powershell(&app, &script).await {
+        PsResult::SpawnFailed(e) => return Ok(CheckResult::unavailable(format!(
+            "Impossible de lancer le nettoyage du disque — {}", e
+        ))),
+        PsResult::Ok(out, code) => (out, code),
+    };
+
+    let line = combined
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| l.matches('|').count() == 2)
+        .unwrap_or("");
+    let mut parts = line.split('|');
+    let before = parts.next().and_then(|v| v.parse::<u64>().ok());
+    let after = parts.next().and_then(|v| v.parse::<u64>().ok());
+    let stuck = parts.next().map(|v| v.trim() == "1").unwrap_or(false);
+
+    let (Some(before), Some(after)) = (before, after) else {
+        return Ok(CheckResult::err(
+            "Le nettoyage du disque n'a produit aucun résultat. Des droits administrateur sont peut-être nécessaires.",
+        ));
+    };
+    let freed = if after > before {
+        format!(" Espace libéré sur C: : {}.", format_gb(after - before))
+    } else {
+        String::new()
+    };
+    let kept = "Corbeille, fichiers temporaires, dossier Téléchargements et versions précédentes des fichiers préservés.";
+
+    if stuck {
+        Ok(CheckResult::err(format!(
+            "Le nettoyage du disque a dépassé {} minutes et a été interrompu. Un redémarrage peut être nécessaire pour terminer la suppression des éléments Windows Update.{}",
+            CLEANMGR_TIMEOUT_MIN, freed
+        )))
+    } else if code != 0 {
+        Ok(CheckResult::err(format!(
+            "Le nettoyage du disque a retourné le code {}. Des droits administrateur sont peut-être nécessaires.{}",
+            code, freed
+        )))
+    } else {
+        Ok(CheckResult::ok(format!(
+            "Nettoyage effectué sur {} éléments. {}{}",
+            selected, kept, freed
+        )))
     }
 }
 
