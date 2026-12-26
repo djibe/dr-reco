@@ -123,7 +123,7 @@ Typical flow: JS page → `invoke('<command>')` (`@tauri-apps/api/core`)
   `await invoke('command_name', { args })`. Handle `ps_unavailable` (warning)
   and user cancellation (the `cancelled` pattern in `windows.js`).
 - Hardware info: `getOsInfo()` / `getRamInfo()` from `tauri-plugin-hwinfo`
-  (current thresholds: build ≥ 26300, RAM ≥ 15 GB — see `windows.js`).
+  (thresholds: `windows.minBuild`, `windows.minRamMb` in `requirements.json`).
 - Notifications via `src/notify.js`. Styles: reuse existing classes
   (`dr-*`, `btn-dr-primary/secondary/subtle`) from `src/style.css`.
 - **All visible strings in French**. Escape injected HTML (see `escHtml` in `app.js`).
@@ -185,9 +185,11 @@ Typical flow: JS page → `invoke('<command>')` (`@tauri-apps/api/core`)
   `WebView2LoaderStatic.lib` instead and yields a self-contained executable.
   The toolchain is pinned in `rust-toolchain.toml`; build with
   `npm run tauri:build:win` (loads the Visual Studio environment).
-- **Hardcoded versions**: Cryptolib min `5.2.6`, `SrvSvCnam 5.10.04`, browser
-  majors (Chrome 155 / Firefox 157 / Edge 155) — update periodically, flag any
-  stale value instead of letting it rot.
+- **Minimum versions & thresholds**: all live in `requirements.json` at the repo
+  root (Windows build/label/RAM, browser majors, Cryptolib, SrvSvCnam, BIOS/TRIM/
+  battery/cleanmgr thresholds). Rust embeds it with `include_str!`, the frontend
+  imports it directly — never hardcode a version in `main.rs` or `src/`. Update
+  the file periodically, flag any stale value instead of letting it rot.
 - Do not add npm/crate dependencies without real need (maintenance surface + Windows bundle).
 - Do not commit `todo.md`, `dist/`, `target/`, `node_modules/`.
 

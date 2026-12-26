@@ -2,9 +2,10 @@ import { invoke } from '@tauri-apps/api/core'
 import { getOsInfo, getRamInfo } from 'tauri-plugin-hwinfo'
 import { notify } from '../notify.js'
 import { icon, statusIcon } from '../icons.js'
+import requirements from '../../requirements.json'
 
-const MIN_BUILD  = 26300
-const MIN_RAM_MB = 15 * 1024
+const { minBuild: MIN_BUILD, minRamMb: MIN_RAM_MB, versionLabel: WIN_LABEL } = requirements.windows
+const { batteryGoodPct, batteryWarningPct } = requirements.thresholds
 
 export function renderWindows(container, navigate) {
   container.innerHTML = `
@@ -111,8 +112,8 @@ export function renderWindows(container, navigate) {
         versionError = !ok
         setCheck(vItem, ok ? 'success' : 'warning', ok ? statusIcon('success') : statusIcon('warning'),
           'Version de Windows',
-          ok ? `${osInfo.name} (build ${build}) — Version conforme (Windows 11 26H2).`
-             : `${osInfo.name} (build ${build}) — Windows 11 26H2 est requis. Mettre à jour via Windows Update (ou forcer avec l’outil FlyOOBE).`,
+          ok ? `${osInfo.name} (build ${build}) — Version conforme (${WIN_LABEL}).`
+             : `${osInfo.name} (build ${build}) — ${WIN_LABEL} est requis. Mettre à jour via Windows Update (ou forcer avec l’outil FlyOOBE).`,
           ok ? { text: 'Conforme', color: 'success' } : { text: 'Mise à jour requise', color: 'warning' })
       } catch (e) {
         setCheck(vItem, 'warning', statusIcon('warning'), 'Version de Windows',
@@ -132,7 +133,7 @@ export function renderWindows(container, navigate) {
         setCheck(rItem, ok ? 'success' : 'warning', ok ? statusIcon('success') : statusIcon('warning'),
           'Mémoire vive (RAM)',
           ok ? `${sizeGb} Go détectés — Capacité suffisante.`
-             : `${sizeGb} Go détectés — Mémoire vive insuffisante. 16 Go minimum recommandés.`,
+             : `${sizeGb} Go détectés — Mémoire vive insuffisante. ${MIN_RAM_MB / 1024} Go minimum recommandés.`,
           ok ? { text: `${sizeGb} Go`, color: 'success' } : { text: 'Mémoire vive insuffisante', color: 'warning' })
       } catch (e) {
         setCheck(rItem, 'warning', statusIcon('warning'), 'Mémoire vive (RAM)',
@@ -373,9 +374,9 @@ export function renderWindows(container, navigate) {
             r.detail, { text: 'Indisponible', color: 'warning' })
         } else {
           const pct    = r.health_pct
-          const status = pct >= 80 ? 'success' : pct >= 50 ? 'warning' : 'error'
-          const batGlyph = pct >= 80 ? statusIcon('success') : pct >= 50 ? statusIcon('warning') : statusIcon('error')
-          const bColor = pct >= 80 ? 'success' : pct >= 50 ? 'warning' : 'danger'
+          const status = pct >= batteryGoodPct ? 'success' : pct >= batteryWarningPct ? 'warning' : 'error'
+          const batGlyph = pct >= batteryGoodPct ? statusIcon('success') : pct >= batteryWarningPct ? statusIcon('warning') : statusIcon('error')
+          const bColor = pct >= batteryGoodPct ? 'success' : pct >= batteryWarningPct ? 'warning' : 'danger'
           setCheck(batItem, status, batGlyph, 'Santé de la batterie',
             r.detail, { text: `${pct}%`, color: bColor })
         }

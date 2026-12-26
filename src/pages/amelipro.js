@@ -1,6 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import { notify } from '../notify.js'
 import { icon, statusIcon } from '../icons.js'
+import requirements from '../../requirements.json'
+
+const CRYPTOLIB_VERSION = requirements.amelipro.cryptolib.minVersion
+const CRYPTOLIB_MSI     = `CryptolibCPS-${CRYPTOLIB_VERSION}_x64.msi`
+const CRYPTOLIB_URL     = requirements.amelipro.cryptolib.downloadUrlTemplate.replace('{version}', CRYPTOLIB_VERSION)
 
 export function renderAmelipro(container, navigate) {
   container.innerHTML = `
@@ -282,7 +287,7 @@ export function renderAmelipro(container, navigate) {
       notify('Dr Reco — AmeliPro', `Vérification terminée — ${issueCount} problème${issueCount > 1 ? 's' : ''} détecté${issueCount > 1 ? 's' : ''}.`)
     }
 
-    if (cryptolibOutdated)                     addDownloadBlock(footer, { icon: icon('box'), label: 'Mettre à jour Cryptolib CPS',          cmd: 'CryptolibCPS-5.2.6_x64.msi — esante.gouv.fr',                url: CRYPTOLIB_URL,  btnLabel: `${icon('download')} Télécharger Cryptolib CPS 5.2.6`, successMsg: 'Le téléchargement a été ouvert dans le navigateur. Installer le fichier .msi une fois téléchargé.' })
+    if (cryptolibOutdated)                     addDownloadBlock(footer, { icon: icon('box'), label: 'Mettre à jour Cryptolib CPS',          cmd: `${CRYPTOLIB_MSI} — esante.gouv.fr`,                url: CRYPTOLIB_URL,  btnLabel: `${icon('download')} Télécharger Cryptolib CPS ${CRYPTOLIB_VERSION}`, successMsg: 'Le téléchargement a été ouvert dans le navigateur. Installer le fichier .msi une fois téléchargé.' })
     if (cnamOutdated)                          addDownloadBlock(footer, { icon: icon('box'), label: 'Mettre à jour les Services CNAM',       cmd: 'espacepro.ameli.fr — Section Aide',                           url: CNAM_URL,       btnLabel: `${icon('download')} Télécharger les Services CNAM`,  successMsg: 'La page de téléchargement AmeliPro a été ouverte dans le navigateur.' })
     if (extensionMissingBrowser)               addExtensionDownloadBlock(footer, extensionMissingBrowser)
     if (browserOutdated && browserSlugForUpdate) addBrowserUpdateBlock(footer, browserSlugForUpdate)
@@ -353,7 +358,6 @@ function makeRepairBlock(area, { icon, label, cmd }, prepend = false) {
 
 // ── URL-open blocks (download/link) ───────────────────────────────────────────
 
-const CRYPTOLIB_URL = 'https://esante.gouv.fr/sites/default/files/media/document/CryptolibCPS-5.2.6_x64.msi'
 const CNAM_URL      = 'https://espacepro.ameli.fr/inscription/#/aide#blocs-2'
 const QUICK_SHARE_URL = 'https://www.android.com/intl/fr_fr/quick-share/with-windows-pc/'
 

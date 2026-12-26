@@ -1,0 +1,28 @@
+{
+  "windows": {
+    "minBuild": 26300,
+    "versionLabel": "Windows 11 26H2",
+    "minRamMb": 15360,
+    "qmrMinBuild": "26100.4700"
+  },
+  "browsers": {
+    "chrome":  { "label": "Google Chrome",   "minMajor": 158 },
+    "firefox": { "label": "Mozilla Firefox", "minMajor": 161 },
+    "edge":    { "label": "Microsoft Edge",  "minMajor": 158 }
+  },
+  "amelipro": {
+    "cryptolib": {
+      "minVersion": "5.2.6",
+      "downloadUrlTemplate": "https://esante.gouv.fr/sites/default/files/media/document/CryptolibCPS-{version}_x64.msi"
+    },
+    "servicesCnam": { "minVersion": "5.10.04" }
+  },
+  "thresholds": {
+    "biosMaxAgeDays": 730,
+    "biosMaxPlausibleAgeDays": 14600,
+    "trimMinDays": 30,
+    "batteryGoodPct": 80,
+    "batteryWarningPct": 50,
+    "cleanmgrTimeoutMin": 25
+  }
+}

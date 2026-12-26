@@ -1,9 +1,83 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 use tauri_plugin_shell::ShellExt;
 use winreg::enums::*;
 use winreg::RegKey;
+
+// ─── Minimum requirements ────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+struct Requirements {
+    windows: WindowsRequirements,
+    browsers: BrowsersRequirements,
+    amelipro: AmeliproRequirements,
+    thresholds: Thresholds,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+struct WindowsRequirements {
+    min_build: u32,
+    version_label: String,
+    min_ram_mb: u32,
+    qmr_min_build: String,
+}
+
+#[derive(Deserialize)]
+struct BrowsersRequirements {
+    chrome: BrowserRequirement,
+    firefox: BrowserRequirement,
+    edge: BrowserRequirement,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserRequirement {
+    label: String,
+    min_major: u32,
+}
+
+#[derive(Deserialize)]
+struct AmeliproRequirements {
+    cryptolib: CryptolibRequirement,
+    services_cnam: ServicesCnamRequirement,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+struct CryptolibRequirement {
+    min_version: String,
+    download_url_template: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ServicesCnamRequirement {
+    min_version: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Thresholds {
+    bios_max_age_days: i64,
+    bios_max_plausible_age_days: i64,
+    trim_min_days: i64,
+    battery_good_pct: u32,
+    battery_warning_pct: u32,
+    cleanmgr_timeout_min: u32,
+}
+
+fn requirements() -> &'static Requirements {
+    static REQUIREMENTS: OnceLock<Requirements> = OnceLock::new();
+    REQUIREMENTS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../requirements.json"))
+            .expect("requirements.json is missing or malformed")
+    })
+}
 
 // ─── Shared types ─────────────────────────────────────────────────────────────
 
@@ -173,8 +247,8 @@ const CLEANMGR_KEEP: &[&str] = &[
     "User file versions",
 ];
 // Update Cleanup alone can take 10-30 minutes and may leave cleanmgr stuck at
-// 100% (known Windows bug), so the wait is bounded and leftovers are killed.
-const CLEANMGR_TIMEOUT_MIN: u32 = 25;
+// 100% (known Windows bug), so the wait is bounded (thresholds.cleanmgrTimeoutMin)
+// and leftovers are killed.
 
 /// Write the dedicated cleanmgr profile: every existing VolumeCaches handler
 /// gets an explicit StateFlags4242 value (2 = selected, 0 = kept), in both the
@@ -258,7 +332,7 @@ if ($stuck -eq 1) {{
 $after = (Get-PSDrive -Name C -ErrorAction SilentlyContinue).Free
 "$before|$after|$stuck"
 exit $code
-"#, profile = CLEANMGR_PROFILE, timeout = CLEANMGR_TIMEOUT_MIN);
+"#, profile = CLEANMGR_PROFILE, timeout = requirements().thresholds.cleanmgr_timeout_min);
 
     let (combined, code) = match powershell(&app, &script).await {
         PsResult::SpawnFailed(e) => return Ok(CheckResult::unavailable(format!(
@@ -293,7 +367,7 @@ exit $code
     if stuck {
         Ok(CheckResult::err(format!(
             "Le nettoyage du disque a dépassé {} minutes et a été interrompu. Un redémarrage peut être nécessaire pour terminer la suppression des éléments Windows Update.{}",
-            CLEANMGR_TIMEOUT_MIN, freed
+            requirements().thresholds.cleanmgr_timeout_min, freed
         )))
     } else if code != 0 {
         Ok(CheckResult::err(format!(
@@ -346,10 +420,9 @@ async fn run_chkdsk(app: tauri::AppHandle) -> Result<CheckResult, String> {
 }
 
 // ─── Cryptolib CPS ───────────────────────────────────────────────────────────
-const MIN_CRYPTOLIB_VERSION: &str = "5.2.6";
-
 #[tauri::command]
 fn check_cryptolib_version() -> Result<CheckResult, String> {
+    let min_version = &requirements().amelipro.cryptolib.min_version;
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
     let key_result = hklm
         .open_subkey("SOFTWARE\\ASIP\\Cryptolib CPS")
@@ -359,11 +432,11 @@ fn check_cryptolib_version() -> Result<CheckResult, String> {
         Ok(key) => match key.get_value::<String, _>("Version") {
             Ok(version) => {
                 let version = version.trim().to_string();
-                let is_ok = compare_versions(&version, MIN_CRYPTOLIB_VERSION) >= 0;
+                let is_ok = compare_versions(&version, min_version) >= 0;
                 let detail = if is_ok {
-                    format!("Version {}.", MIN_CRYPTOLIB_VERSION)
+                    format!("Version {}.", min_version)
                 } else {
-                    format!("Cryptolib CPS version {} installée, mais {} minimum requis. Télécharger la dernière version sur le site de l'ANS.", version, MIN_CRYPTOLIB_VERSION)
+                    format!("Cryptolib CPS version {} installée, mais {} minimum requis. Télécharger la dernière version sur le site de l'ANS.", version, min_version)
                 };
                 Ok(CheckResult { is_ok, detail, not_found: false, ps_unavailable: false, admin_required: false })
             }
@@ -603,9 +676,8 @@ async fn check_storage_type(app: tauri::AppHandle) -> Result<CheckResult, String
 // ─── BIOS / UEFI firmware age ─────────────────────────────────────────────────
 // Windows does not expose a reliable firmware install date, so the SMBIOS
 // release date published by the manufacturer (Win32_BIOS.ReleaseDate) is used
-// as the reference. Some OEMs report bogus dates, hence the plausibility guard.
-const BIOS_MAX_AGE_DAYS: i64 = 730; // 2 years
-const BIOS_MAX_PLAUSIBLE_DAYS: i64 = 40 * 365;
+// as the reference. Some OEMs report bogus dates, hence the plausibility guard
+// (thresholds.biosMaxAgeDays / thresholds.biosMaxPlausibleAgeDays).
 
 #[derive(Serialize, Deserialize)]
 struct BiosResult {
@@ -692,7 +764,7 @@ Write-Output ("days=" + $days)
 
     let release_date = field("release=").unwrap_or_default();
     let age_days = field("days=").and_then(|d| d.parse::<i64>().ok());
-    let plausible = matches!(age_days, Some(d) if (0..=BIOS_MAX_PLAUSIBLE_DAYS).contains(&d))
+    let plausible = matches!(age_days, Some(d) if (0..=requirements().thresholds.bios_max_plausible_age_days).contains(&d))
         && !release_date.is_empty();
 
     if !plausible {
@@ -706,7 +778,7 @@ Write-Output ("days=" + $days)
 
     let days = age_days.unwrap_or(0);
     let age  = bios_age_phrase(days);
-    let is_ok = days <= BIOS_MAX_AGE_DAYS;
+    let is_ok = days <= requirements().thresholds.bios_max_age_days;
     let detail = if is_ok {
         format!("BIOS récent : aucune action nécessaire.")
     } else {
@@ -724,7 +796,6 @@ Write-Output ("days=" + $days)
 // TRIM tells the SSD which blocks are free. The global switch is exposed by
 // fsutil (DisableDeleteNotify = 0 means TRIM is allowed); the sentence around
 // it is localized, so only the ASCII prefix and the numeric value are parsed.
-const TRIM_MIN_DAYS: i64 = 30;
 // Result of the Windows scheduled optimization task when it is still running.
 const TASK_RESULT_RUNNING: i64 = 267009;
 
@@ -947,7 +1018,8 @@ async fn check_trim_optimization(app: tauri::AppHandle) -> Result<TrimResult, St
     } else {
         format!("{} ({})", state.last, days_phrase(state.days))
     };
-    let stale = state.days < 0 || state.days > TRIM_MIN_DAYS;
+    let trim_min_days = requirements().thresholds.trim_min_days;
+    let stale = state.days < 0 || state.days > trim_min_days;
 
     if stale {
         if !is_elevated() {
@@ -970,7 +1042,7 @@ async fn check_trim_optimization(app: tauri::AppHandle) -> Result<TrimResult, St
             result.detail = if last_label.is_empty() {
                 "TRIM actif, mais aucune optimisation récente n’est enregistrée. L’optimisation n’a pas pu être lancée : cliquer sur « Optimiser le SSD » pour réessayer.".to_string()
             } else {
-                format!("TRIM actif, mais la dernière optimisation remonte à {} (plus de {} jours). L’optimisation n’a pas pu être lancée : cliquer sur « Optimiser le SSD » pour réessayer.", last_label, TRIM_MIN_DAYS)
+                format!("TRIM actif, mais la dernière optimisation remonte à {} (plus de {} jours). L’optimisation n’a pas pu être lancée : cliquer sur « Optimiser le SSD » pour réessayer.", last_label, trim_min_days)
             };
         }
     } else {
@@ -1153,11 +1225,11 @@ async fn launch_windows_update(app: tauri::AppHandle) -> Result<CheckResult, Str
 }
 
 // ─── Services CNAM ────────────────────────────────────────────────────────────
-const EXPECTED_SRVSVCNAM: &str = "Composant SrvSvCnam 5.10.04";
 const SRVSVCNAM_KEY: &str = "Installer\\Products\\2f2196035f673ab429069e5f188c68dd";
 
 #[tauri::command]
 fn check_services_cnam() -> Result<CheckResult, String> {
+    let expected = format!("Composant SrvSvCnam {}", requirements().amelipro.services_cnam.min_version);
     let hkcr = RegKey::predef(HKEY_CLASSES_ROOT);
     match hkcr.open_subkey(SRVSVCNAM_KEY) {
         Err(_) => Ok(CheckResult::missing("Services CNAM introuvables. Le composant SrvSvCnam n'est pas installé.")),
@@ -1165,12 +1237,12 @@ fn check_services_cnam() -> Result<CheckResult, String> {
             Err(_) => Ok(CheckResult::missing("Clé Services CNAM trouvée mais la valeur ProductName est absente.")),
             Ok(name) => {
                 let name = name.trim().to_string();
-                if name == EXPECTED_SRVSVCNAM {
+                if name == expected {
                     Ok(CheckResult::ok(format!("{}.", name)))
                 } else {
                     Ok(CheckResult::err(format!(
                         "Services CNAM détectés mais version incorrecte : \"{}\" (attendu : \"{}\"). Mettre à jour le module Amelipro.",
-                        name, EXPECTED_SRVSVCNAM
+                        name, expected
                     )))
                 }
             }
@@ -1469,10 +1541,11 @@ struct BrowserVersionResult {
 
 #[tauri::command]
 fn check_browser_version(browser: String) -> Result<BrowserVersionResult, String> {
+    let req = &requirements().browsers;
     let (browser_label, latest_major) = match browser.as_str() {
-        "chrome"  => ("Google Chrome",   158u32),
-        "firefox" => ("Mozilla Firefox", 161u32),
-        "edge"    => ("Microsoft Edge",  158u32),
+        "chrome"  => (req.chrome.label.as_str(),  req.chrome.min_major),
+        "firefox" => (req.firefox.label.as_str(), req.firefox.min_major),
+        "edge"    => (req.edge.label.as_str(),    req.edge.min_major),
         _         => return Err(format!("Navigateur non pris en charge : {}", browser)),
     };
 
@@ -1736,11 +1809,12 @@ try {
                     if design == 0 {
                         return Ok(BatteryResult { is_laptop: true, has_battery: false, design_mwh: 0, full_mwh: 0, health_pct: 0, is_ok: false, detail: "Capacité nominale nulle — données batterie invalides.".into(), ps_unavailable: false });
                     }
+                    let t = &requirements().thresholds;
                     let health_pct = ((full as f64 / design as f64) * 100.0).round() as u32;
-                    let condition = if health_pct >= 80 { "Bonne santé" } else if health_pct >= 50 { "Usure normale" } else { "Batterie fortement dégradée" };
+                    let condition = if health_pct >= t.battery_good_pct { "Bonne santé" } else if health_pct >= t.battery_warning_pct { "Usure normale" } else { "Batterie fortement dégradée" };
                     Ok(BatteryResult {
                         is_laptop: true, has_battery: true, design_mwh: design, full_mwh: full,
-                        health_pct, is_ok: health_pct >= 50,
+                        health_pct, is_ok: health_pct >= t.battery_warning_pct,
                         detail: format!("Santé batterie : {}% ({} mWh / {} mWh nominaux) — {}.", health_pct, full, design, condition),
                         ps_unavailable: false,
                     })
@@ -1763,7 +1837,7 @@ async fn check_qmr(app: tauri::AppHandle) -> Result<CheckResult, String> {
             if code != 0 && (lower.contains("not recognized") || lower.contains("unknown")
                 || lower.contains("n'est pas reconnu") || lower.contains("getrecoverysettings")) {
                 return Ok(CheckResult { is_ok: true,
-                    detail: "Récupération machine rapide non disponible sur cette version de Windows (requiert Windows 11 24H2 build 26100.4700 ou supérieur).".into(),
+                    detail: format!("Récupération machine rapide non disponible sur cette version de Windows (requiert Windows 11 24H2 build {} ou supérieur).", requirements().windows.qmr_min_build),
                     not_found: true, ps_unavailable: false, admin_required: false });
             }
             let cloud_on = lower.contains(r#"cloudremediation state="1""#);
